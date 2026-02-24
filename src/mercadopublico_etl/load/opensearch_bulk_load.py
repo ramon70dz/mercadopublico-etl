@@ -5,24 +5,20 @@ import json
 import math
 import os
 import sys
-import warnings
 from dataclasses import dataclass
 from datetime import date, datetime
-from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Iterable, Optional
 
 import pandas as pd
 import requests
 from requests.auth import HTTPBasicAuth
-from urllib3.exceptions import InsecureRequestWarning
 
-from mercadopublico_etl.config.settings import settings
-
+from mercadopublico_etl.quality.contract import validate_items_csv_contract
 
 DEFAULT_BATCH_SIZE = 1000
 
 
-@dataclass(frozen=True)
+@dataclass
 class OSConfig:
     url: str
     index: str
@@ -41,9 +37,9 @@ def die(msg: str, code: int = 1) -> None:
     raise SystemExit(code)
 
 
-def dataframe_from_csv(path: Path, sep: str) -> pd.DataFrame:
+def dataframe_from_csv(path: str, sep: str) -> pd.DataFrame:
     return pd.read_csv(
-        str(path),
+        path,
         sep=sep,
         encoding="utf-8-sig",
         engine="python",
@@ -72,7 +68,6 @@ def find_column(df: pd.DataFrame, candidates: Iterable[str]) -> Optional[str]:
         key = normalize_col(cand)
         if key in norm_map:
             return norm_map[key]
-
     return None
 
 
@@ -80,66 +75,65 @@ def ensure_id_column(
     df: pd.DataFrame,
     id_field: str,
     create_id: bool,
-    id_from: Optional[List[str]] = None,
+    id_from: Optional[list[str]] = None,
 ) -> pd.DataFrame:
     if id_field in df.columns:
         return df
 
     if not create_id:
         die(
-            f"❌ No existe columna '{id_field}'.\n"
-            f"Opciones:\n"
+            f"ERROR: No existe columna '{id_field}'.\n"
+            "Opciones:\n"
             f"  - Re-exporta el CSV incluyendo '{id_field}'\n"
-            f"  - O ejecuta con --create-id para crearla desde columnas existentes"
+            "  - O ejecuta con --create-id para crearla desde columnas existentes"
         )
 
+    # columnas explícitas
     if id_from and len(id_from) == 2:
         col_a = find_column(df, [id_from[0]])
         col_b = find_column(df, [id_from[1]])
-        missing = []
+        missing: list[str] = []
         if not col_a:
             missing.append(id_from[0])
         if not col_b:
             missing.append(id_from[1])
         if missing:
             die(
-                "❌ No puedo construir ID único. Faltan columnas: "
+                "ERROR: No puedo construir ID único. Faltan columnas: "
                 + ", ".join(missing)
                 + f"\nColumnas detectadas ({len(df.columns)}): {list(df.columns)[:40]}{' ...' if len(df.columns) > 40 else ''}"
             )
     else:
+        # auto-detect para tu caso real
         col_a = find_column(df, ["CodigoExterno", "CódigoExterno", "codigo_externo"])
         col_b = find_column(
             df,
             [
+                "Correlativo",  # tu CSV real
                 "ItemCorrelativo",
                 "Item Correlativo",
                 "Item_Correlativo",
-                "itemcorrelativo",
                 "Item.Correlativo",
                 "CorrelativoItem",
-                "Correlativo",
             ],
         )
-        missing = []
+        missing2: list[str] = []
         if not col_a:
-            missing.append("CodigoExterno (o equivalente)")
+            missing2.append("CodigoExterno (o equivalente)")
         if not col_b:
-            missing.append(
-                "ItemCorrelativo / Item.Correlativo / Correlativo (o equivalente)"
-            )
-        if missing:
+            missing2.append("Correlativo / ItemCorrelativo (o equivalente)")
+        if missing2:
             die(
-                "❌ No puedo construir ID único. Faltan columnas: "
-                + ", ".join(missing)
+                "ERROR: No puedo construir ID único. Faltan columnas: "
+                + ", ".join(missing2)
                 + f"\nColumnas detectadas ({len(df.columns)}): {list(df.columns)[:40]}{' ...' if len(df.columns) > 40 else ''}"
             )
 
     df = df.copy()
-    a = df[col_a].astype(str).str.strip()
-    b = df[col_b].astype(str).str.strip()
-    df[id_field] = a + "-" + b
-    print(f"✅ Columna '{id_field}' creada ({col_a}-{col_b}).")
+    df[id_field] = (
+        df[col_a].astype(str).str.strip() + "-" + df[col_b].astype(str).str.strip()
+    )
+    print(f"Columna '{id_field}' creada ({col_a}-{col_b}).")
     return df
 
 
@@ -152,6 +146,7 @@ def sanitize_value(v: Any) -> Any:
             return v.isoformat()
         except Exception:
             return str(v)
+
     if isinstance(v, date):
         try:
             return v.isoformat()
@@ -175,7 +170,7 @@ def sanitize_value(v: Any) -> Any:
     return str(v)
 
 
-def sanitize_doc(doc: Dict[str, Any]) -> Dict[str, Any]:
+def sanitize_doc(doc: dict[str, Any]) -> dict[str, Any]:
     return {k: sanitize_value(v) for k, v in doc.items()}
 
 
@@ -183,168 +178,67 @@ def dumps_json(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False, allow_nan=False)
 
 
-def make_session() -> requests.Session:
+def make_session(_: OSConfig) -> requests.Session:
     return requests.Session()
 
 
-def _friendly_conn_error(cfg: OSConfig, exc: Exception) -> None:
-    die(
-        "❌ No pude conectarme a OpenSearch.\n"
-        f"- URL: {cfg.url}\n"
-        f"- Index: {cfg.index}\n"
-        "Causas típicas:\n"
-        "  - OpenSearch no está levantado / puerto no mapeado\n"
-        "  - Estás usando https pero el servicio está en http (o viceversa)\n"
-        "  - Firewall / antivirus bloqueando el puerto\n"
-        f"Detalle: {type(exc).__name__}: {exc}"
-    )
-
-
-def _maybe_silence_insecure_warning(cfg: OSConfig) -> None:
-    if not cfg.verify_ssl:
-        warnings.simplefilter("ignore", InsecureRequestWarning)
-
-
-def check_opensearch(session: requests.Session, cfg: OSConfig) -> Tuple[str, str]:
+def check_opensearch(session: requests.Session, cfg: OSConfig) -> None:
     auth = HTTPBasicAuth(cfg.user, cfg.password)
-    try:
-        r = session.get(cfg.url, auth=auth, verify=cfg.verify_ssl, timeout=cfg.timeout)
-        r.raise_for_status()
-        j = r.json()
-    except requests.exceptions.RequestException as e:
-        _friendly_conn_error(cfg, e)
-
+    r = session.get(cfg.url, auth=auth, verify=cfg.verify_ssl, timeout=cfg.timeout)
+    r.raise_for_status()
+    j = r.json()
     cluster = j.get("cluster_name", "?")
     version = (j.get("version") or {}).get("number", "?")
-    return str(cluster), str(version)
+    print(f"OpenSearch OK: {cluster} | {version}")
 
 
 def index_exists(session: requests.Session, cfg: OSConfig) -> bool:
     auth = HTTPBasicAuth(cfg.user, cfg.password)
-    try:
-        r = session.head(
-            f"{cfg.url}/{cfg.index}",
-            auth=auth,
-            verify=cfg.verify_ssl,
-            timeout=cfg.timeout,
-        )
-        return r.status_code == 200
-    except requests.exceptions.RequestException as e:
-        _friendly_conn_error(cfg, e)
-    return False
-
-
-def create_index(session: requests.Session, cfg: OSConfig) -> None:
-    auth = HTTPBasicAuth(cfg.user, cfg.password)
-
-    body = {
-        "settings": {"index": {"number_of_shards": 1, "number_of_replicas": 0}},
-        "mappings": {
-            "dynamic": True,
-            "dynamic_templates": [
-                {
-                    "strings_as_text_and_keyword": {
-                        "match_mapping_type": "string",
-                        "mapping": {
-                            "type": "text",
-                            "fields": {
-                                "keyword": {"type": "keyword", "ignore_above": 256}
-                            },
-                        },
-                    }
-                },
-                {
-                    "numbers_as_double": {
-                        "match_mapping_type": "double",
-                        "mapping": {"type": "double"},
-                    }
-                },
-                {
-                    "longs_as_long": {
-                        "match_mapping_type": "long",
-                        "mapping": {"type": "long"},
-                    }
-                },
-            ],
-            "properties": {
-                "ID": {"type": "keyword"},
-                "CodigoExterno": {"type": "keyword"},
-                "Categoria": {"type": "keyword"},
-            },
-        },
-    }
-
-    try:
-        r = session.put(
-            f"{cfg.url}/{cfg.index}",
-            auth=auth,
-            verify=cfg.verify_ssl,
-            timeout=cfg.timeout,
-            headers={"Content-Type": "application/json"},
-            data=json.dumps(body),
-        )
-        if r.status_code >= 400:
-            die(
-                f"❌ Error creando índice '{cfg.index}': {r.status_code} {r.reason}\n{r.text[:1200]}"
-            )
-        print(f"✅ Índice creado: {cfg.index}")
-    except requests.exceptions.RequestException as e:
-        _friendly_conn_error(cfg, e)
+    r = session.head(
+        f"{cfg.url}/{cfg.index}", auth=auth, verify=cfg.verify_ssl, timeout=cfg.timeout
+    )
+    return r.status_code == 200
 
 
 def bulk_request(
     session: requests.Session, cfg: OSConfig, ndjson: str
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     auth = HTTPBasicAuth(cfg.user, cfg.password)
     url = f"{cfg.url}/{cfg.index}/_bulk"
     headers = {"Content-Type": "application/x-ndjson"}
-
-    try:
-        r = session.post(
-            url,
-            headers=headers,
-            data=ndjson.encode("utf-8"),
-            auth=auth,
-            verify=cfg.verify_ssl,
-            timeout=cfg.timeout,
-        )
-    except requests.exceptions.RequestException as e:
-        _friendly_conn_error(cfg, e)
-
+    r = session.post(
+        url,
+        headers=headers,
+        data=ndjson.encode("utf-8"),
+        auth=auth,
+        verify=cfg.verify_ssl,
+        timeout=cfg.timeout,
+    )
     if r.status_code >= 400:
         body_preview = r.text[:1200]
         raise requests.HTTPError(
             f"{r.status_code} {r.reason} for url: {url}\nBody (primeros 1200 chars): {body_preview}",
             response=r,
         )
-
     return r.json()
 
 
 def build_bulk_ndjson(
-    records: List[Dict[str, Any]],
-    cfg: OSConfig,
-    mode: str,
-    id_field: str,
+    records: list[dict[str, Any]], cfg: OSConfig, mode: str, id_field: str
 ) -> str:
-    lines: List[str] = []
+    lines: list[str] = []
     for raw_doc in records:
         doc = sanitize_doc(raw_doc)
         _id = str(doc.get(id_field, "")).strip()
         if not _id:
-            raise ValueError(
-                f"Documento sin '{id_field}' (ID vacío). No puedo indexar/upsert."
-            )
+            raise ValueError(f"Documento sin '{id_field}' (ID vacío).")
 
         if mode == "index":
-            action = {"index": {"_index": cfg.index, "_id": _id}}
-            lines.append(dumps_json(action))
+            lines.append(dumps_json({"index": {"_index": cfg.index, "_id": _id}}))
             lines.append(dumps_json(doc))
         elif mode == "upsert":
-            action = {"update": {"_index": cfg.index, "_id": _id}}
-            payload = {"doc": doc, "doc_as_upsert": True}
-            lines.append(dumps_json(action))
-            lines.append(dumps_json(payload))
+            lines.append(dumps_json({"update": {"_index": cfg.index, "_id": _id}}))
+            lines.append(dumps_json({"doc": doc, "doc_as_upsert": True}))
         else:
             raise ValueError(f"Modo desconocido: {mode}")
 
@@ -352,12 +246,12 @@ def build_bulk_ndjson(
 
 
 def summarize_bulk_response(
-    resp: Dict[str, Any],
-) -> Tuple[int, int, List[Dict[str, Any]]]:
+    resp: dict[str, Any],
+) -> tuple[int, int, list[dict[str, Any]]]:
     items = resp.get("items", [])
     ok = 0
     err = 0
-    sample_errs: List[Dict[str, Any]] = []
+    sample_errs: list[dict[str, Any]] = []
 
     for it in items:
         op, data = next(iter(it.items()))
@@ -372,120 +266,131 @@ def summarize_bulk_response(
     return ok, err, sample_errs
 
 
+def validate_contract_or_die(df: pd.DataFrame, force: bool) -> None:
+    res = validate_items_csv_contract(df)
+    print("Contrato CSV (items) - validación:")
+    print(f"  - filas: {res.stats.get('rows')} | columnas: {res.stats.get('cols')}")
+    if not res.ok:
+        eprint("❌ Contrato CSV FALLÓ. Motivos:")
+        for msg in res.errors:
+            eprint(f"  - {msg}")
+        if force:
+            eprint("⚠️ --force activado: se continúa de todas formas.")
+            return
+        die(
+            "ABORTADO: CSV no cumple el contrato. Corrige el CSV o usa --force.", code=2
+        )
+    print("✅ Contrato CSV OK")
+
+
 def bulk_load_with_result(
-    input_path: Path,
     *,
+    input_path: str,
     sep: str = ",",
     batch_size: int = DEFAULT_BATCH_SIZE,
     mode: str = "upsert",
     id_field: str = "ID",
-    create_id: bool = False,
-    id_from: Optional[List[str]] = None,
+    create_id: bool = True,
+    id_from: Optional[list[str]] = None,
     fail_on_error: bool = False,
-    cfg: Optional[OSConfig] = None,
-    auto_create_index: bool = True,
-) -> Tuple[int, int, int, str]:
+    force_contract: bool = False,
+) -> dict[str, Any]:
     """
-    Retorna: (exit_code, ok_total, err_total, message)
+    API interna para el pipeline/tests.
+    Retorna un dict con resultados, sin levantar SystemExit a menos que sea fatal.
     """
-    if cfg is None:
-        if not settings.opensearch_url:
-            return 2, 0, 0, "Falta OPENSEARCH_URL"
-        if not settings.opensearch_index:
-            return 2, 0, 0, "Falta OPENSEARCH_INDEX"
-        if not settings.opensearch_password:
-            return 2, 0, 0, "Falta OPENSEARCH_PASS/OPENSEARCH_PASSWORD"
-
-        cfg = OSConfig(
-            url=settings.opensearch_url,
-            index=settings.opensearch_index,
-            user=settings.opensearch_user,
-            password=settings.opensearch_password,
-            verify_ssl=settings.opensearch_verify_ssl,
-            timeout=settings.opensearch_timeout,
-        )
-
-    _maybe_silence_insecure_warning(cfg)
-
-    session = make_session()
-
-    try:
-        cluster, version = check_opensearch(session, cfg)
-        print(f"✅ OpenSearch OK: {cluster} | {version}")
-    except SystemExit as e:
-        return int(getattr(e, "code", 2) or 2), 0, 0, "No pude conectar a OpenSearch"
-
-    if not index_exists(session, cfg):
-        if auto_create_index:
-            print(f"ℹ️ Índice '{cfg.index}' no existe. Creándolo automáticamente...")
-            try:
-                create_index(session, cfg)
-            except SystemExit as e:
-                return int(getattr(e, "code", 2) or 2), 0, 0, "No pude crear índice"
-        else:
-            return 2, 0, 0, f"El índice '{cfg.index}' no existe"
-
-    if not input_path.exists():
-        return 2, 0, 0, f"No existe CSV: {input_path}"
-
-    df = dataframe_from_csv(input_path, sep)
-    df = ensure_id_column(df, id_field, create_id, id_from=id_from)
-
-    print(
-        f"✅ CSV leído: {input_path.name} | filas={len(df)} | columnas={len(df.columns)}"
+    url = os.getenv("OPENSEARCH_URL", "").strip()
+    index = os.getenv("OPENSEARCH_INDEX", "").strip()
+    user = os.getenv("OPENSEARCH_USER", "admin").strip()
+    password = (
+        os.getenv("OPENSEARCH_PASS", "").strip()
+        or os.getenv("OPENSEARCH_PASSWORD", "").strip()
     )
 
-    total = len(df)
+    if not url:
+        return {"ok": False, "error": "Falta OPENSEARCH_URL"}
+    if not index:
+        return {"ok": False, "error": "Falta OPENSEARCH_INDEX"}
+    if not password:
+        return {"ok": False, "error": "Falta OPENSEARCH_PASS / OPENSEARCH_PASSWORD"}
+
+    cfg = OSConfig(
+        url=url, index=index, user=user, password=password, verify_ssl=False, timeout=30
+    )
+    session = make_session(cfg)
+
+    # Leer CSV
+    df = dataframe_from_csv(input_path, sep)
+
+    # Contrato
+    try:
+        validate_contract_or_die(df, force=force_contract)
+    except SystemExit as e:
+        return {
+            "ok": False,
+            "error": "Contrato CSV falló",
+            "exit_code": int(getattr(e, "code", 2) or 2),
+        }
+
+    # ID
+    df = ensure_id_column(df, id_field, create_id=create_id, id_from=id_from)
+
+    # Ping / index
+    try:
+        check_opensearch(session, cfg)
+        if not index_exists(session, cfg):
+            return {"ok": False, "error": f"Índice no existe: {cfg.index}"}
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": f"No pude conectarme a OpenSearch: {e.__class__.__name__}: {e}",
+        }
+
+    total = int(len(df))
     ok_total = 0
     err_total = 0
+    sample_errs_all: list[dict[str, Any]] = []
 
-    for start in range(0, total, batch_size):
-        end = min(start + batch_size, total)
-        batch = df.iloc[start:end]
-        records = batch.to_dict(orient="records")
-
-        ndjson = build_bulk_ndjson(records, cfg, mode, id_field)
-        try:
+    try:
+        for start in range(0, total, batch_size):
+            end = min(start + batch_size, total)
+            batch = df.iloc[start:end]
+            records = batch.to_dict(orient="records")
+            ndjson = build_bulk_ndjson(records, cfg, mode, id_field)
             resp = bulk_request(session, cfg, ndjson)
-        except Exception as e:
-            return (
-                2,
-                ok_total,
-                err_total,
-                f"bulk_request error: {type(e).__name__}: {e}",
-            )
-
-        ok, err, sample = summarize_bulk_response(resp)
-        ok_total += ok
-        err_total += err
-
-        done = end
-        pct = (done / total) * 100.0
-        took_ms = resp.get("took", 0)
-        rate = (len(records) / (took_ms / 1000.0)) if took_ms and took_ms > 0 else 0.0
-        rate_str = f"{rate:.1f} docs/s" if rate else "?"
-
-        print(
-            f"▶ Bulk: {done}/{total} ({pct:.1f}%) | OK={ok_total} | ERR={err_total} | {rate_str}"
-        )
-
-        if err > 0:
+            ok, err, sample = summarize_bulk_response(resp)
+            ok_total += ok
+            err_total += err
             for it in sample:
-                eprint("❌ Bulk error item:", json.dumps(it, ensure_ascii=False)[:700])
-            if fail_on_error:
-                return 2, ok_total, err_total, "Errores en bulk (fail-on-error)"
+                if len(sample_errs_all) < 10:
+                    sample_errs_all.append(it)
 
-    if err_total > 0:
-        print(f"⚠️ Terminado con errores: {err_total}")
-        return 2, ok_total, err_total, "Bulk terminó con errores"
+            if err > 0 and fail_on_error:
+                return {
+                    "ok": False,
+                    "total": total,
+                    "ok_docs": ok_total,
+                    "err_docs": err_total,
+                    "sample_errors": sample_errs_all,
+                    "error": "Bulk tuvo errores (fail_on_error=True)",
+                }
+    except Exception as e:
+        return {
+            "ok": False,
+            "total": total,
+            "ok_docs": ok_total,
+            "err_docs": err_total,
+            "sample_errors": sample_errs_all,
+            "error": f"Excepción en bulk: {e.__class__.__name__}: {e}",
+        }
 
-    print("✅ Bulk terminado OK (sin errores)")
-    return 0, ok_total, err_total, "OK"
-
-
-def bulk_load(*args, **kwargs) -> int:
-    code, _, _, _ = bulk_load_with_result(*args, **kwargs)
-    return int(code)
+    return {
+        "ok": err_total == 0,
+        "total": total,
+        "ok_docs": ok_total,
+        "err_docs": err_total,
+        "sample_errors": sample_errs_all,
+    }
 
 
 def parse_args() -> argparse.Namespace:
@@ -493,64 +398,51 @@ def parse_args() -> argparse.Namespace:
         description="Carga CSV a OpenSearch usando Bulk (INDEX o UPSERT)."
     )
     p.add_argument("--input", required=True, help="Ruta del CSV")
+    p.add_argument("--sep", default=os.getenv("CSV_SEP", ","), help="Separador CSV")
     p.add_argument(
-        "--sep",
-        default=os.getenv("CSV_SEP", ","),
-        help="Separador CSV (default ',' o CSV_SEP)",
+        "--batch-size", type=int, default=DEFAULT_BATCH_SIZE, help="Tamaño batch"
     )
     p.add_argument(
-        "--batch-size",
-        type=int,
-        default=DEFAULT_BATCH_SIZE,
-        help=f"Tamaño batch (default {DEFAULT_BATCH_SIZE})",
+        "--mode", choices=["index", "upsert"], default=os.getenv("BULK_MODE", "upsert")
     )
-    p.add_argument(
-        "--mode",
-        choices=["index", "upsert"],
-        default=os.getenv("BULK_MODE", "upsert"),
-        help="index o upsert (default: upsert)",
-    )
-    p.add_argument(
-        "--id-field",
-        default=os.getenv("ID_FIELD", "ID"),
-        help="Nombre de columna ID (default: ID)",
-    )
+    p.add_argument("--id-field", default=os.getenv("ID_FIELD", "ID"))
     p.add_argument("--create-id", action="store_true", help="Crea columna ID si falta")
+    p.add_argument("--id-from", nargs=2, metavar=("COL_A", "COL_B"), default=None)
+    p.add_argument("--fail-on-error", action="store_true")
     p.add_argument(
-        "--id-from",
-        nargs=2,
-        metavar=("COL_A", "COL_B"),
-        default=None,
-        help="Columnas explícitas para armar ID: ID = COL_A + '-' + COL_B",
-    )
-    p.add_argument(
-        "--fail-on-error",
+        "--force",
         action="store_true",
-        help="Si hay errores de bulk, terminar con exit code != 0",
-    )
-    p.add_argument(
-        "--no-auto-create-index",
-        action="store_true",
-        help="No crear índice automáticamente si no existe",
+        help="No abortar aunque el CSV NO cumpla el contrato",
     )
     return p.parse_args()
 
 
 def main() -> int:
     args = parse_args()
-    input_path = Path(args.input)
 
-    return bulk_load(
-        input_path=input_path,
+    # Nota: en CLI respetamos create-id tal como lo pases.
+    # En el pipeline interno solemos forzar create_id=True para robustez.
+    result = bulk_load_with_result(
+        input_path=args.input,
         sep=args.sep,
         batch_size=args.batch_size,
         mode=args.mode,
         id_field=args.id_field,
         create_id=args.create_id,
-        id_from=args.id_from,
+        id_from=list(args.id_from) if args.id_from else None,
         fail_on_error=args.fail_on_error,
-        auto_create_index=not args.no_auto_create_index,
+        force_contract=args.force,
     )
+
+    if not result.get("ok"):
+        err = result.get("error", "Bulk falló")
+        die(f"ERROR: {err}", code=int(result.get("exit_code", 2) or 2))
+
+    print(
+        "Bulk terminado OK ✅ "
+        f"(total={result.get('total')} OK={result.get('ok_docs')} ERR={result.get('err_docs')})"
+    )
+    return 0
 
 
 if __name__ == "__main__":
