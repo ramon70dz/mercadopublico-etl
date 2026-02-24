@@ -1,0 +1,2 @@
+{"update":{"_index":"licitaciones","_id":"TEST-1"}}
+{"doc":{"texto_item_raw":"camioneta 4x4","categoria":"Vehículos","Comprador.RegionUnidad":"Arica y Parinacota"},"doc_as_upsert":true}

@@ -1,0 +1,16 @@
+﻿{
+  "settings": { "number_of_shards": 1, "number_of_replicas": 0 },
+  "mappings": {
+    "dynamic": true,
+    "properties": {
+      "CodigoExterno": { "type": "keyword" },
+      "texto_item_raw": { "type": "text" },
+      "texto_busqueda": { "type": "text" },
+      "categoria": { "type": "keyword" },
+      "subcategoria": { "type": "keyword" },
+      "Estado": { "type": "keyword" },
+      "Comprador.NombreOrganismo": { "type": "text" },
+      "Comprador.RegionUnidad": { "type": "keyword" }
+    }
+  }
+}

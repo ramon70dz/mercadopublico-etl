@@ -1,0 +1,49 @@
+﻿# =========================
+# Python
+# =========================
+__pycache__/
+*.py[cod]
+*.pyd
+*.pyo
+*.so
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.coverage
+htmlcov/
+.cache/
+ruff_cache/
+.mypy_cache/
+
+# Virtualenv
+.venv/
+venv/
+
+# OS / Editor
+.vscode/
+.DS_Store
+Thumbs.db
+
+# =========================
+# Project outputs (NO versionar)
+# =========================
+# Datos y artefactos generados
+data/
+logs/
+checkpoints/
+*.xlsx
+*.csv
+*.ndjson
+*.pkl
+
+# Si quieres conservar carpetas vacías en Git:
+!.gitkeep
+
+# =========================
+# Secrets
+# =========================
+.env
+.env.*
+!*.example

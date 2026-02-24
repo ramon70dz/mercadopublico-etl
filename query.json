@@ -1,0 +1,9 @@
+﻿{
+  "size": 5,
+  "query": {
+    "multi_match": {
+      "query": "impresora",
+      "fields": ["texto_item_raw^3", "texto_busqueda"]
+    }
+  }
+}
