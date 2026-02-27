@@ -176,7 +176,7 @@ def sanitize_value(v: Any) -> Any:
     if v is pd.NA:
         return None
 
-    if isinstance(v, (pd.Timestamp, datetime)):
+    if isinstance(v, (pd.Timestamp | datetime)):
         try:
             return v.isoformat()
         except Exception:
@@ -192,10 +192,10 @@ def sanitize_value(v: Any) -> Any:
             return None
         return v
 
-    if isinstance(v, (int, bool, str)):
+    if isinstance(v, (int | bool | str)):
         return v
 
-    if isinstance(v, (list, tuple)):
+    if isinstance(v, (list | tuple)):
         return [sanitize_value(x) for x in v]
 
     if isinstance(v, dict):
