@@ -39,7 +39,7 @@ def _daterange(d1: date, d2: date) -> list[date]:
 
 
 def _latest_manifest_for(fecha: str, estado: str) -> Path | None:
-    d = settings.logs_dir / "manifests"
+    d = settings.manifests_dir
     if not d.exists():
         return None
     candidates = list(d.glob(f"manifest_{fecha}_{estado}_*.json"))

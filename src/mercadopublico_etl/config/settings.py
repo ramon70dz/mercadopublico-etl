@@ -11,6 +11,8 @@ def _detect_project_root() -> Path:
     """
     settings.py suele estar en:
       <repo>/src/mercadopublico_etl/config/settings.py
+
+    Detectamos la raíz buscando pyproject.toml hacia arriba.
     """
     here = Path(__file__).resolve()
     for i in range(8):
@@ -73,11 +75,17 @@ class Settings:
     # Paths
     project_root: Path
     src_dir: Path
+
+    # Data (inputs / sample)
     data_dir: Path
+
+    # Runtime (estado / outputs) - NO versionar
+    runtime_dir: Path
     processed_dir: Path
     exports_dir: Path
     logs_dir: Path
     checkpoints_dir: Path
+    manifests_dir: Path
 
     # Mercado Público (config "base")
     mp_api_key: str
@@ -107,6 +115,10 @@ class Settings:
         Wrapper: conserva el contrato anterior (Settings dataclass),
         pero obtiene la configuración desde el nuevo centro mercadopublico_etl.settings
         + fallback legacy env vars.
+
+        Arquitectura limpia:
+        - data_dir: datos de entrada / sample (versionable según tu .gitignore)
+        - runtime_dir: TODO estado/outputs (NO versionar): logs, checkpoints, manifests, processed, exports
         """
         # Nuevo centro (fuente de verdad)
         from mercadopublico_etl.settings import get_settings
@@ -114,11 +126,17 @@ class Settings:
         core = get_settings()
 
         src_dir = project_root / "src"
+
+        # Inputs / sample (pueden existir en template)
         data_dir = project_root / "data"
-        processed_dir = data_dir / "processed"
-        exports_dir = data_dir / "exports"
-        logs_dir = project_root / "logs"
-        checkpoints_dir = project_root / "checkpoints"
+
+        # Estado / outputs (NO versionar)
+        runtime_dir = project_root / "runtime"
+        processed_dir = runtime_dir / "processed"
+        exports_dir = runtime_dir / "exports"
+        logs_dir = runtime_dir / "logs"
+        checkpoints_dir = runtime_dir / "checkpoints"
+        manifests_dir = runtime_dir / "manifests"
 
         # Mercado Público (legacy compatible)
         # - Nuevo: MP_API_TICKET
@@ -176,10 +194,12 @@ class Settings:
             project_root=project_root,
             src_dir=src_dir,
             data_dir=data_dir,
+            runtime_dir=runtime_dir,
             processed_dir=processed_dir,
             exports_dir=exports_dir,
             logs_dir=logs_dir,
             checkpoints_dir=checkpoints_dir,
+            manifests_dir=manifests_dir,
             mp_api_key=mp_api_key,
             mp_api_base=mp_api_base,
             mp_base_url=mp_base_url,
@@ -228,11 +248,20 @@ class Settings:
 
 
 def ensure_dirs() -> None:
+    """
+    Crea directorios requeridos para ejecución.
+
+    Nota: data_dir se mantiene para inputs/sample.
+    Todo lo generado (outputs/estado) vive bajo runtime_dir.
+    """
     settings.data_dir.mkdir(parents=True, exist_ok=True)
+
+    settings.runtime_dir.mkdir(parents=True, exist_ok=True)
     settings.processed_dir.mkdir(parents=True, exist_ok=True)
     settings.exports_dir.mkdir(parents=True, exist_ok=True)
     settings.logs_dir.mkdir(parents=True, exist_ok=True)
     settings.checkpoints_dir.mkdir(parents=True, exist_ok=True)
+    settings.manifests_dir.mkdir(parents=True, exist_ok=True)
 
 
 # instancia singleton legacy (compat)

@@ -215,7 +215,7 @@ def run_daily(args: DailyArgs) -> None:
     if csv_rows == 0:
         manifest.bulk_executed = False
         manifest.bulk_message = "CSV vacío (0 filas)"
-        out = write_manifest(manifest, settings.logs_dir / "manifests")
+        out = write_manifest(manifest, settings.manifests_dir)
         print(f"🧾 Manifest: {out}")
         print("✅ Pipeline OK (sin carga, 0 items)")
         return
@@ -224,7 +224,7 @@ def run_daily(args: DailyArgs) -> None:
     if args.dry_run:
         manifest.bulk_executed = False
         manifest.bulk_message = "DRY-RUN"
-        out = write_manifest(manifest, settings.logs_dir / "manifests")
+        out = write_manifest(manifest, settings.manifests_dir)
         print(f"🧾 Manifest: {out}")
         print("🧪 DRY-RUN: no se ejecuta carga a OpenSearch.")
         print("✅ Pipeline OK (dry-run)")
@@ -248,7 +248,7 @@ def run_daily(args: DailyArgs) -> None:
     manifest.bulk_err = int(err_total)
     manifest.bulk_message = str(msg)
 
-    out = write_manifest(manifest, settings.logs_dir / "manifests")
+    out = write_manifest(manifest, settings.manifests_dir)
     print(f"🧾 Manifest: {out}")
 
     if code != 0:
