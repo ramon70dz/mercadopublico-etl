@@ -4,7 +4,6 @@ import json
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
-from typing import List, Tuple
 
 from mercadopublico_etl.config.settings import settings
 from mercadopublico_etl.pipelines.daily_pipeline import DailyArgs, run_daily
@@ -28,10 +27,10 @@ def _parse_iso(d: str) -> date:
     return date.fromisoformat(d)
 
 
-def _daterange(d1: date, d2: date) -> List[date]:
+def _daterange(d1: date, d2: date) -> list[date]:
     if d2 < d1:
         raise ValueError("date_to debe ser >= date_from")
-    days: List[date] = []
+    days: list[date] = []
     cur = d1
     while cur <= d2:
         days.append(cur)
@@ -69,9 +68,9 @@ def run_range(args: RangeArgs) -> int:
         f"dry_run={args.dry_run} | rebuild={args.rebuild} | validate={args.validate}"
     )
 
-    ok_with_items: List[str] = []
-    ok_empty: List[str] = []
-    fail_days: List[Tuple[str, str]] = []
+    ok_with_items: list[str] = []
+    ok_empty: list[str] = []
+    fail_days: list[tuple[str, str]] = []
 
     for day in days:
         fecha = day.isoformat()

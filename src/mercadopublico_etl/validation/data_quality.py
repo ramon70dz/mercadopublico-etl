@@ -4,22 +4,22 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 import pandas as pd
 
 
 @dataclass(frozen=True)
 class QualityRules:
-    required_columns: Tuple[str, ...] = (
+    required_columns: tuple[str, ...] = (
         "CodigoExterno",
         "Correlativo",
         "NombreProducto",
         "Cantidad",
         "Categoria",
     )
-    key_columns_no_null: Tuple[str, ...] = ("CodigoExterno", "Correlativo")
-    numeric_columns: Tuple[str, ...] = ("Cantidad",)
+    key_columns_no_null: tuple[str, ...] = ("CodigoExterno", "Correlativo")
+    numeric_columns: tuple[str, ...] = ("Cantidad",)
 
 
 def _safe_int(x: Any) -> int:
@@ -36,10 +36,10 @@ def build_quality_report(
     estado: str,
     csv_path: Path,
     rules: QualityRules | None = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     rules = rules or QualityRules()
 
-    report: Dict[str, Any] = {}
+    report: dict[str, Any] = {}
     report["timestamp"] = datetime.now().isoformat(timespec="seconds")
     report["fecha"] = fecha
     report["estado"] = estado
@@ -63,13 +63,13 @@ def build_quality_report(
     missing_required = [c for c in rules.required_columns if c not in df.columns]
     report["missing_required_columns"] = missing_required
 
-    key_nulls: Dict[str, int] = {}
+    key_nulls: dict[str, int] = {}
     for c in rules.key_columns_no_null:
         if c in df.columns:
             key_nulls[c] = _safe_int(df[c].isna().sum())
     report["key_nulls"] = key_nulls
 
-    numeric_issues: Dict[str, int] = {}
+    numeric_issues: dict[str, int] = {}
     for c in rules.numeric_columns:
         if c in df.columns:
             s = pd.to_numeric(df[c], errors="coerce")
@@ -83,9 +83,9 @@ def validate_df(
     df: pd.DataFrame,
     *,
     rules: QualityRules | None = None,
-) -> Tuple[bool, List[str]]:
+) -> tuple[bool, list[str]]:
     rules = rules or QualityRules()
-    problems: List[str] = []
+    problems: list[str] = []
 
     # 1) columnas requeridas
     missing = [c for c in rules.required_columns if c not in df.columns]
@@ -114,11 +114,11 @@ def validate_df(
 
 
 def write_quality_files(
-    report: Dict[str, Any],
+    report: dict[str, Any],
     *,
     logs_dir: Path,
     run_id: str,
-) -> Tuple[Path, Path]:
+) -> tuple[Path, Path]:
     logs_dir.mkdir(parents=True, exist_ok=True)
 
     json_path = logs_dir / f"quality_{run_id}.json"
@@ -128,7 +128,7 @@ def write_quality_files(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append(f"timestamp: {report.get('timestamp')}")
     lines.append(f"fecha: {report.get('fecha')} | estado: {report.get('estado')}")
     lines.append(f"csv: {report.get('csv_path')}")

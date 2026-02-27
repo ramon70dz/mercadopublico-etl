@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import pandas as pd
 import requests
@@ -43,8 +43,7 @@ def mp_get(
     timeout: int,
     max_retries: int,
     retry_sleep: float,
-) -> Dict[str, Any]:
-    last_err: Optional[Exception] = None
+) -> dict[str, Any]:
     for attempt in range(1, max_retries + 1):
         try:
             r = session.get(url, timeout=timeout)
@@ -52,12 +51,11 @@ def mp_get(
                 raise requests.HTTPError(f"{r.status_code} Server Error", response=r)
             r.raise_for_status()
             return r.json()
-        except Exception as e:
-            last_err = e
+        except Exception:
             if attempt < max_retries:
                 time.sleep(retry_sleep * attempt)
                 continue
-            raise last_err
+            raise
 
 
 def checkpoint_path_for_date(fecha: date) -> Path:
@@ -66,7 +64,7 @@ def checkpoint_path_for_date(fecha: date) -> Path:
     return settings.checkpoints_dir / fname
 
 
-def load_checkpoint(checkpoint_file: Path) -> Tuple[set, int]:
+def load_checkpoint(checkpoint_file: Path) -> tuple[set, int]:
     if not checkpoint_file.exists():
         return set(), 0
     with checkpoint_file.open("rb") as f:
@@ -87,7 +85,7 @@ def save_checkpoint(checkpoint_file: Path, processed_codes: set, errors: int) ->
         pickle.dump(data, f)
 
 
-def parse_listado(payload: Dict[str, Any]) -> pd.DataFrame:
+def parse_listado(payload: dict[str, Any]) -> pd.DataFrame:
     listado = (
         payload.get("Listado")
         or payload.get("listado")
@@ -103,7 +101,7 @@ def parse_listado(payload: Dict[str, Any]) -> pd.DataFrame:
     return pd.DataFrame(listado)
 
 
-def extract_codigos_from_listado(df_listado: pd.DataFrame) -> List[str]:
+def extract_codigos_from_listado(df_listado: pd.DataFrame) -> list[str]:
     if "CodigoExterno" not in df_listado.columns:
         for alt in ["codigo", "Codigo", "CodigoLicitacion"]:
             if alt in df_listado.columns:
@@ -114,7 +112,7 @@ def extract_codigos_from_listado(df_listado: pd.DataFrame) -> List[str]:
     return df_listado["CodigoExterno"].dropna().astype(str).tolist()
 
 
-def parse_detalle_to_row(payload: Dict[str, Any], codigo: str) -> Dict[str, Any]:
+def parse_detalle_to_row(payload: dict[str, Any], codigo: str) -> dict[str, Any]:
     listado = (
         payload.get("Listado")
         or payload.get("listado")
@@ -132,8 +130,8 @@ def parse_detalle_to_row(payload: Dict[str, Any], codigo: str) -> Dict[str, Any]
     return detalle
 
 
-def extract_items(detalle: Dict[str, Any]) -> List[Dict[str, Any]]:
-    items: List[Dict[str, Any]] = []
+def extract_items(detalle: dict[str, Any]) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
     it = detalle.get("Items") or detalle.get("items")
     if isinstance(it, dict):
         listado = it.get("Listado") or it.get("listado")
@@ -155,7 +153,7 @@ def run_etl(fecha: date, estado: str = "todos", rebuild: bool = False) -> Path:
 
     rebuild=True:
       - ignora checkpoint (procesa TODO de nuevo)
-      - regenera Excel sí o sí
+      - regenera Excel si o si
       - reescribe checkpoint al final
     """
     ensure_dirs()
@@ -163,7 +161,7 @@ def run_etl(fecha: date, estado: str = "todos", rebuild: bool = False) -> Path:
     api_key = settings.mp_api_key
     if not api_key:
         raise SystemExit(
-            "❌ Falta MP_API_KEY en tu .env (o MERCADOPUBLICO_API_KEY / TICKET)."
+            "Falta MP_API_KEY en tu .env (o MERCADOPUBLICO_API_KEY / TICKET)."
         )
 
     cfg = Config(
@@ -179,12 +177,12 @@ def run_etl(fecha: date, estado: str = "todos", rebuild: bool = False) -> Path:
         settings.exports_dir / f"licitaciones_full_{fecha.strftime('%Y-%m-%d')}.xlsx"
     )
 
-    print("▶ Iniciando ETL Mercado Público (FULL con checkpoint + items)...")
-    print(f"▶ Consultando listado del día: {fecha.isoformat()} | estado={estado}")
-    print(f"📌 Checkpoint del día: {checkpoint_file}")
+    print("Iniciando ETL Mercado Publico (FULL con checkpoint + items)...")
+    print(f"Consultando listado del dia: {fecha.isoformat()} | estado={estado}")
+    print(f"Checkpoint del dia: {checkpoint_file}")
     if rebuild:
         print(
-            "🧱 REBUILD activado: ignorando checkpoint y regenerando Excel/Checkpoint desde cero."
+            "REBUILD activado: ignorando checkpoint y regenerando Excel/Checkpoint desde cero."
         )
 
     session = requests.Session()
@@ -200,8 +198,8 @@ def run_etl(fecha: date, estado: str = "todos", rebuild: bool = False) -> Path:
             retry_sleep=cfg.retry_sleep_sec,
         )
     except Exception as e:
-        print(f"❌ Error consultando listado: {e}")
-        raise SystemExit(1)
+        print(f"Error consultando listado: {e}")
+        raise SystemExit(1) from e
 
     if (
         isinstance(listado_payload, dict)
@@ -209,13 +207,13 @@ def run_etl(fecha: date, estado: str = "todos", rebuild: bool = False) -> Path:
         and "Mensaje" in listado_payload
     ):
         print(
-            f"❌ API respondió error: Codigo={listado_payload.get('Codigo')} | Mensaje={listado_payload.get('Mensaje')}"
+            f"API respondio error: Codigo={listado_payload.get('Codigo')} | Mensaje={listado_payload.get('Mensaje')}"
         )
         raise SystemExit(1)
 
     df_listado = parse_listado(listado_payload)
     codigos = extract_codigos_from_listado(df_listado)
-    print(f"▶ Códigos encontrados: {len(codigos)}")
+    print(f"Codigos encontrados: {len(codigos)}")
 
     # 2) Checkpoint
     if rebuild:
@@ -224,19 +222,19 @@ def run_etl(fecha: date, estado: str = "todos", rebuild: bool = False) -> Path:
         processed, errors = load_checkpoint(checkpoint_file)
         if processed:
             print(
-                f"♻ Reanudando desde checkpoint del día: ya procesados {len(processed)}/{len(codigos)} | errores={errors}"
+                f"Reanudando desde checkpoint del dia: ya procesados {len(processed)}/{len(codigos)} | errores={errors}"
             )
 
         # Si ya estaba todo procesado y existe Excel, no tocarlo
         if out_path.exists() and len(processed) >= len(codigos):
             print(
-                f"ℹ️ Nada nuevo que procesar hoy. Reutilizando Excel existente: {out_path}"
+                f"Nada nuevo que procesar hoy. Reutilizando Excel existente: {out_path}"
             )
-            print(f"📁 Checkpoint final: {checkpoint_file}")
+            print(f"Checkpoint final: {checkpoint_file}")
             return out_path
 
-    detalles_rows: List[Dict[str, Any]] = []
-    items_rows: List[Dict[str, Any]] = []
+    detalles_rows: list[dict[str, Any]] = []
+    items_rows: list[dict[str, Any]] = []
 
     t0 = time.time()
     total = len(codigos)
@@ -268,7 +266,7 @@ def run_etl(fecha: date, estado: str = "todos", rebuild: bool = False) -> Path:
         if i % 25 == 0 or i == total:
             elapsed = int(time.time() - t0)
             print(
-                f"▶ Progreso: {len(processed)}/{total} | errores: {errors} | elapsed(s): {elapsed}"
+                f"Progreso: {len(processed)}/{total} | errores: {errors} | elapsed(s): {elapsed}"
             )
             save_checkpoint(checkpoint_file, processed, errors)
 
@@ -276,7 +274,7 @@ def run_etl(fecha: date, estado: str = "todos", rebuild: bool = False) -> Path:
     df_items = pd.DataFrame(items_rows)
 
     print(
-        f"▶ Items extraídos: {len(df_items)} | columnas: {len(df_items.columns) if len(df_items) > 0 else 0}"
+        f"Items extraidos: {len(df_items)} | columnas: {len(df_items.columns) if len(df_items) > 0 else 0}"
     )
 
     # Guard extra: si NO rebuild y no trajimos nada nuevo, no rompas el Excel existente
@@ -287,9 +285,9 @@ def run_etl(fecha: date, estado: str = "todos", rebuild: bool = False) -> Path:
         and len(df_items) == 0
     ):
         print(
-            f"ℹ️ Esta corrida no trajo detalles/items nuevos. Reutilizando Excel existente: {out_path}"
+            f"Esta corrida no trajo detalles/items nuevos. Reutilizando Excel existente: {out_path}"
         )
-        print(f"📁 Checkpoint final: {checkpoint_file}")
+        print(f"Checkpoint final: {checkpoint_file}")
         return out_path
 
     # 4) Exportar Excel SIEMPRE con hoja items (aunque vacía)
@@ -298,10 +296,10 @@ def run_etl(fecha: date, estado: str = "todos", rebuild: bool = False) -> Path:
         df_listado.to_excel(writer, index=False, sheet_name="listado")
         df_items.to_excel(writer, index=False, sheet_name="items")
 
-    print(f"✅ Excel FULL generado: {out_path}")
-    print(f"   - detalle_full: filas={len(df_detalle)} cols={len(df_detalle.columns)}")
-    print(f"   - listado:      filas={len(df_listado)} cols={len(df_listado.columns)}")
-    print(f"   - items:        filas={len(df_items)} cols={len(df_items.columns)}")
-    print(f"📁 Checkpoint final: {checkpoint_file}")
+    print(f"Excel FULL generado: {out_path}")
+    print(f"  - detalle_full: filas={len(df_detalle)} cols={len(df_detalle.columns)}")
+    print(f"  - listado:      filas={len(df_listado)} cols={len(df_listado.columns)}")
+    print(f"  - items:        filas={len(df_items)} cols={len(df_items.columns)}")
+    print(f"Checkpoint final: {checkpoint_file}")
 
     return out_path

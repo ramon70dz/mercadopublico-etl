@@ -1,9 +1,10 @@
-import os
-import time
-import random
 import datetime as dt
-import requests
+import os
+import random
+import time
 from urllib.parse import urlencode
+
+import requests
 
 BASE = "https://api.mercadopublico.cl/servicios/v1/publico"
 

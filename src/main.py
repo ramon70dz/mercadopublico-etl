@@ -9,17 +9,16 @@ from __future__ import annotations
 
 import argparse
 import os
+import pickle
 import sys
 import time
-import pickle
 from dataclasses import dataclass
-from datetime import datetime, date
-from typing import Dict, Any, List, Optional, Tuple
+from datetime import date, datetime
+from typing import Any
 
-import requests
 import pandas as pd
+import requests
 from dotenv import load_dotenv
-
 
 # =========================
 # Config
@@ -86,8 +85,8 @@ def mp_get(
     timeout: int,
     max_retries: int,
     retry_sleep: float,
-) -> Dict[str, Any]:
-    last_err: Optional[Exception] = None
+) -> dict[str, Any]:
+    last_err: Exception | None = None
     for attempt in range(1, max_retries + 1):
         try:
             r = session.get(url, timeout=timeout)
@@ -101,10 +100,14 @@ def mp_get(
             if attempt < max_retries:
                 time.sleep(retry_sleep * attempt)
                 continue
-            raise last_err
+            # B904: deja explícito que el error viene del request
+            raise last_err from e
+
+    # no debería llegar aquí, pero deja al type-checker tranquilo
+    raise RuntimeError("mp_get: estado inesperado")
 
 
-def load_checkpoint() -> Tuple[set, int]:
+def load_checkpoint() -> tuple[set, int]:
     """
     Retorna (processed_codes_set, errors_count)
     """
@@ -128,7 +131,7 @@ def save_checkpoint(processed_codes: set, errors: int) -> None:
         pickle.dump(data, f)
 
 
-def safe_get(d: Dict[str, Any], path: str, default=None):
+def safe_get(d: dict[str, Any], path: str, default=None):
     """
     safe_get(detalle, "Comprador.NombreOrganismo")
     """
@@ -145,7 +148,7 @@ def safe_get(d: Dict[str, Any], path: str, default=None):
 # =========================
 
 
-def parse_listado(payload: Dict[str, Any]) -> pd.DataFrame:
+def parse_listado(payload: dict[str, Any]) -> pd.DataFrame:
     """
     La API típicamente trae:
       payload["Listado"] (o "listado") etc.
@@ -159,8 +162,6 @@ def parse_listado(payload: Dict[str, Any]) -> pd.DataFrame:
         or payload.get("Licitaciones")
     )
     if listado is None:
-        # A veces viene: {"Cantidad":..., "Listado":[...]}
-        # Si no, dejamos trazabilidad:
         raise ValueError(
             f"No se encontró 'Listado' en payload. Keys={list(payload.keys())}"
         )
@@ -172,7 +173,7 @@ def parse_listado(payload: Dict[str, Any]) -> pd.DataFrame:
     return df
 
 
-def extract_codigos_from_listado(df_listado: pd.DataFrame) -> List[str]:
+def extract_codigos_from_listado(df_listado: pd.DataFrame) -> list[str]:
     """
     En listado comúnmente viene columna "CodigoExterno"
     """
@@ -188,7 +189,7 @@ def extract_codigos_from_listado(df_listado: pd.DataFrame) -> List[str]:
     return df_listado["CodigoExterno"].dropna().astype(str).tolist()
 
 
-def parse_detalle_to_row(payload: Dict[str, Any], codigo: str) -> Dict[str, Any]:
+def parse_detalle_to_row(payload: dict[str, Any], codigo: str) -> dict[str, Any]:
     """
     Para consulta por codigo, a menudo viene payload["Listado"][0] con estructura grande.
     """
@@ -211,7 +212,7 @@ def parse_detalle_to_row(payload: Dict[str, Any], codigo: str) -> Dict[str, Any]
     return detalle
 
 
-def extract_items(detalle: Dict[str, Any]) -> List[Dict[str, Any]]:
+def extract_items(detalle: dict[str, Any]) -> list[dict[str, Any]]:
     """
     Items suelen estar en detalle["Items"]["Listado"] o similar
     """
@@ -306,8 +307,8 @@ def run_etl(fecha: date, estado: str) -> None:
             f"♻ Reanudando desde checkpoint: ya procesados {len(processed)}/{len(codigos)} | errores={errors}"
         )
 
-    detalles_rows: List[Dict[str, Any]] = []
-    items_rows: List[Dict[str, Any]] = []
+    detalles_rows: list[dict[str, Any]] = []
+    items_rows: list[dict[str, Any]] = []
 
     t0 = time.time()
     total = len(codigos)

@@ -230,6 +230,9 @@ def run_daily(args: DailyArgs) -> None:
         print("✅ Pipeline OK (dry-run)")
         return
 
+    # ✅ Fail fast: OpenSearch requerido si vamos a ejecutar bulk real
+    settings.require_opensearch()
+
     # Bulk
     code, ok_total, err_total, msg = bulk_load_with_result(
         input_path=csv_path,

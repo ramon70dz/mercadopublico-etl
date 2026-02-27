@@ -1,17 +1,30 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=69", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "mercadopublico-etl"
 version = "0.1.0"
-description = "ETL MercadoPublico"
-requires-python = ">=3.10"
+description = "ETL Mercado Publico (ChileCompra) - pipeline + OpenSearch"
+readme = "README.md"
+requires-python = ">=3.11"
+
 dependencies = [
-  "requests",
-  "python-dotenv",
-  "pandas",
-  "openpyxl"
+  "pydantic>=2.6",
+  "pydantic-settings>=2.2",
+  "python-dotenv>=1.0",
+  "requests>=2.31",
+  "pandas>=2.2",
+  "openpyxl>=3.1",
+  "python-dateutil>=2.8",
+  "tzdata; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = [
+  "ruff>=0.6",
+  "pytest>=8.0",
+  "pre-commit>=3.0",
 ]
 
 [tool.setuptools]
@@ -19,3 +32,16 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["mercadopublico_etl*"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "UP"]
+ignore = ["E402", "E501"]

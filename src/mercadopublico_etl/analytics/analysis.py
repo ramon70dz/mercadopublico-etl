@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pandas as pd
 
-
 # === AJUSTA ESTO SI TU ARCHIVO TIENE OTRO NOMBRE ===
 XLSX_INPUT = "licitaciones_full_2026-02-03.xlsx"
 SHEET_NAME = "detalle_full"
@@ -191,7 +190,9 @@ def main():
         print(tmp.to_string(index=False))
 
     # 9) Exportar reporte a Excel (multi-hoja)
-    # Fecha en nombre del reporte: si existe col_pub, intentamos usar el día; si no, hoy.
+    # Fecha en nombre del reporte:
+    # si existe col_pub, intentamos usar el día;
+    # si no, usamos hoy.
     report_date = dt.date.today().isoformat()
     report_out = f"reporte_licitaciones_{report_date}.xlsx"
 
@@ -208,7 +209,8 @@ def main():
 
     print(f"\n✅ Reporte exportado: {report_out}")
     print(
-        "   Hojas: data_full, abiertas_vs_cerradas, por_estado, por_region, top_organismos"
+        "   Hojas: data_full, abiertas_vs_cerradas, por_estado, por_region,"
+        " top_organismos"
     )
 
 

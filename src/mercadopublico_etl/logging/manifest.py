@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
 
 
 @dataclass
@@ -32,9 +31,9 @@ class DayManifest:
     opensearch_index: str
 
     bulk_executed: bool
-    bulk_ok: Optional[int] = None
-    bulk_err: Optional[int] = None
-    bulk_message: Optional[str] = None
+    bulk_ok: int | None = None
+    bulk_err: int | None = None
+    bulk_message: str | None = None
 
 
 def write_manifest(manifest: DayManifest, manifests_dir: Path) -> Path:

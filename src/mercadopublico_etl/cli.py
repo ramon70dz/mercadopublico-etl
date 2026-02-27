@@ -1,15 +1,21 @@
 from __future__ import annotations
 
 import argparse
-import sys
+import json
 
-from mercadopublico_etl.pipelines.daily_pipeline import run_daily, DailyArgs
-from mercadopublico_etl.pipelines.run_range import run_range, RangeArgs
+from mercadopublico_etl.pipelines.daily_pipeline import DailyArgs, run_daily
+from mercadopublico_etl.pipelines.run_range import RangeArgs, run_range
+from mercadopublico_etl.settings import (
+    get_settings,
+    settings_dump,
+    settings_fingerprint,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="mercadopublico_etl", description="Mercado Público ETL CLI"
+        prog="mercadopublico_etl",
+        description="Mercado Público ETL CLI",
     )
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -17,11 +23,14 @@ def build_parser() -> argparse.ArgumentParser:
     # run (1 día)
     # -----------------------
     runp = sub.add_parser(
-        "run", help="Ejecuta pipeline diario (ETL + CSV + validación + OpenSearch)"
+        "run",
+        help="Ejecuta pipeline diario (ETL + CSV + validación + OpenSearch)",
     )
     runp.add_argument("--fecha", required=True, help="YYYY-MM-DD")
     runp.add_argument(
-        "--estado", default="todos", help="Estado API (todos|cerrada|publicada|etc)"
+        "--estado",
+        default="todos",
+        help="Estado API (todos|cerrada|publicada|etc)",
     )
     runp.add_argument(
         "--mode",
@@ -31,7 +40,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     runp.add_argument("--sep", default=",", help="Separador CSV (default ',')")
     runp.add_argument(
-        "--csv", default="", help="CSV explícito (override: no genera desde Excel)"
+        "--csv",
+        default="",
+        help="CSV explícito (override: no genera desde Excel)",
     )
     runp.add_argument("--id-field", default="ID", help="Campo ID (default ID)")
     runp.add_argument(
@@ -53,7 +64,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--bulk-batch-size",
         type=int,
         default=1000,
-        help="Tamaño batch OpenSearch bulk (default 1000; también puedes usar BULK_BATCH_SIZE en .env)",
+        help=(
+            "Tamaño batch OpenSearch bulk (default 1000; también puedes usar "
+            "BULK_BATCH_SIZE en .env)"
+        ),
     )
     runp.add_argument(
         "--no-validate",
@@ -65,16 +79,25 @@ def build_parser() -> argparse.ArgumentParser:
     # run-range (rango)
     # -----------------------
     rangep = sub.add_parser(
-        "run-range", help="Ejecuta pipeline por rango de fechas (inclusive)"
+        "run-range",
+        help="Ejecuta pipeline por rango de fechas (inclusive)",
     )
     rangep.add_argument(
-        "--from", dest="date_from", required=True, help="YYYY-MM-DD (inicio)"
+        "--from",
+        dest="date_from",
+        required=True,
+        help="YYYY-MM-DD (inicio)",
     )
     rangep.add_argument(
-        "--to", dest="date_to", required=True, help="YYYY-MM-DD (fin, inclusive)"
+        "--to",
+        dest="date_to",
+        required=True,
+        help="YYYY-MM-DD (fin, inclusive)",
     )
     rangep.add_argument(
-        "--estado", default="todos", help="Estado API (todos|cerrada|publicada|etc)"
+        "--estado",
+        default="todos",
+        help="Estado API (todos|cerrada|publicada|etc)",
     )
     rangep.add_argument(
         "--mode",
@@ -88,10 +111,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--bulk-batch-size",
         type=int,
         default=1000,
-        help="Tamaño batch OpenSearch bulk (default 1000; también puedes usar BULK_BATCH_SIZE en .env)",
+        help=(
+            "Tamaño batch OpenSearch bulk (default 1000; también puedes usar "
+            "BULK_BATCH_SIZE en .env)"
+        ),
     )
     rangep.add_argument(
-        "--rebuild", action="store_true", help="Rebuild en cada día (ignora checkpoint)"
+        "--rebuild",
+        action="store_true",
+        help="Rebuild en cada día (ignora checkpoint)",
     )
     rangep.add_argument(
         "--dry-run",
@@ -103,6 +131,22 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Desactiva validación y reportes de calidad",
     )
+
+    # -----------------------
+    # settings (config utilities)
+    # -----------------------
+    sp = sub.add_parser("settings", help="Utilidades de configuración (settings)")
+    ssub = sp.add_subparsers(dest="settings_cmd", required=True)
+
+    dump_p = ssub.add_parser("dump", help="Imprime settings (redacted)")
+    dump_p.add_argument(
+        "--raw",
+        action="store_true",
+        help="Imprime settings sin redacción (NO recomendado)",
+    )
+
+    ssub.add_parser("validate", help="Valida settings (fail fast)")
+    ssub.add_parser("fingerprint", help="Imprime fingerprint de settings")
 
     return p
 
@@ -146,9 +190,24 @@ def main(argv: list[str] | None = None) -> int:
         )
         return int(code)
 
+    if args.cmd == "settings":
+        if args.settings_cmd == "dump":
+            d = settings_dump(redact_secrets=not args.raw)
+            print(json.dumps(d, indent=2, ensure_ascii=False, default=str))
+            return 0
+
+        if args.settings_cmd == "validate":
+            _ = get_settings()
+            print("OK")
+            return 0
+
+        if args.settings_cmd == "fingerprint":
+            print(settings_fingerprint())
+            return 0
+
     parser.print_help()
     return 2
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    raise SystemExit(main())

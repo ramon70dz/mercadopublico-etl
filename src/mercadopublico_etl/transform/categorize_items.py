@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 import pandas as pd
 
@@ -126,7 +125,7 @@ _TEXT_COLUMNS_CANDIDATES = [
 ]
 
 
-def _pick_text_column(df: pd.DataFrame) -> Optional[str]:
+def _pick_text_column(df: pd.DataFrame) -> str | None:
     for c in _TEXT_COLUMNS_CANDIDATES:
         if c in df.columns:
             return c
