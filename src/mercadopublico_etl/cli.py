@@ -1,213 +1,144 @@
 from __future__ import annotations
 
 import argparse
-import json
+import sys
+from pathlib import Path
+from typing import Any
 
-from mercadopublico_etl.pipelines.daily_pipeline import DailyArgs, run_daily
-from mercadopublico_etl.pipelines.run_range import RangeArgs, run_range
-from mercadopublico_etl.settings import (
-    get_settings,
-    settings_dump,
-    settings_fingerprint,
-)
+from mercadopublico_etl.runtime.settings_loader import load_settings
+
+
+def _print_settings(settings: Any) -> None:
+    """
+    Best-effort pretty print for Settings objects.
+    Supports pydantic v2 (model_dump) and generic objects.
+    """
+    print("\n=== SETTINGS DUMP ===")
+
+    if hasattr(settings, "model_dump"):
+        data = settings.model_dump()
+        for k, v in data.items():
+            print(f"{k}: {v}")
+    elif isinstance(settings, dict):
+        for k, v in settings.items():
+            print(f"{k}: {v}")
+    else:
+        # Fallback: show public attributes only
+        for k in dir(settings):
+            if k.startswith("_"):
+                continue
+            try:
+                v = getattr(settings, k)
+            except Exception:
+                continue
+            if callable(v):
+                continue
+            print(f"{k}: {v}")
+
+    print("=====================\n")
+
+
+def cmd_settings_dump(_: argparse.Namespace) -> None:
+    settings = load_settings()
+    _print_settings(settings)
+
+
+def cmd_doctor(_: argparse.Namespace) -> None:
+    print("\nRunning environment checks...\n")
+
+    # Python version check
+    print(f"Python version: {sys.version}")
+
+    # Runtime directory check
+    runtime_dir = Path("runtime")
+    runtime_dir.mkdir(exist_ok=True)
+    print(f"Runtime directory: {runtime_dir.resolve()}")
+
+    # Settings load check
+    try:
+        _ = load_settings()
+        print("Settings loaded successfully.")
+    except Exception as e:
+        print(f"Settings error: {e}")
+        sys.exit(1)
+
+    print("\nDoctor check completed.\n")
+
+
+def cmd_run(args: argparse.Namespace) -> None:
+    date: str | None = args.date
+    dry_run: bool = args.dry_run
+
+    print("\n=== RUN PIPELINE ===")
+    print(f"Date: {date}")
+    print(f"Dry run: {dry_run}")
+    print("====================\n")
+
+    # For template v0.1.0 we still load settings even in dry-run,
+    # because it's part of the "contract" (validate env/config early).
+    settings = load_settings()
+
+    # TODO: Integrate with your real pipeline runner.
+    # This is intentionally a placeholder for the template.
+    if dry_run:
+        print("Dry run completed (no data processed).")
+        return
+
+    # Placeholder "real run"
+    print("Pipeline execution placeholder (integrar lógica real aquí).")
+    # Example:
+    # run_pipeline(settings=settings, date=date)
+    _ = settings  # keep variable used to avoid lint warnings in some setups
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
-        prog="mercadopublico_etl",
-        description="Mercado Público ETL CLI",
+    parser = argparse.ArgumentParser(
+        prog="mp-etl",
+        description="Mercado Público ETL - Template Oficial v0.1.0",
     )
-    sub = p.add_subparsers(dest="cmd", required=True)
 
-    # -----------------------
-    # run (1 día)
-    # -----------------------
-    runp = sub.add_parser(
-        "run",
-        help="Ejecuta pipeline diario (ETL + CSV + validación + OpenSearch)",
+    subparsers = parser.add_subparsers(dest="command")
+
+    # settings dump
+    settings_parser = subparsers.add_parser("settings", help="Settings operations")
+    settings_sub = settings_parser.add_subparsers(dest="subcommand")
+
+    settings_dump_parser = settings_sub.add_parser("dump", help="Print loaded settings")
+    settings_dump_parser.set_defaults(func=cmd_settings_dump)
+
+    # doctor
+    doctor_parser = subparsers.add_parser(
+        "doctor", help="Validate environment and configuration"
     )
-    runp.add_argument("--fecha", required=True, help="YYYY-MM-DD")
-    runp.add_argument(
-        "--estado",
-        default="todos",
-        help="Estado API (todos|cerrada|publicada|etc)",
+    doctor_parser.set_defaults(func=cmd_doctor)
+
+    # run
+    run_parser = subparsers.add_parser("run", help="Execute ETL pipeline")
+    run_parser.add_argument(
+        "--date",
+        type=str,
+        help="Execution date (YYYY-MM-DD)",
     )
-    runp.add_argument(
-        "--mode",
-        default="upsert",
-        choices=["index", "upsert"],
-        help="Modo bulk (default upsert)",
-    )
-    runp.add_argument("--sep", default=",", help="Separador CSV (default ',')")
-    runp.add_argument(
-        "--csv",
-        default="",
-        help="CSV explícito (override: no genera desde Excel)",
-    )
-    runp.add_argument("--id-field", default="ID", help="Campo ID (default ID)")
-    runp.add_argument(
-        "--create-id",
-        action="store_true",
-        help="Crear ID si falta (normalmente no necesario)",
-    )
-    runp.add_argument(
-        "--rebuild",
-        action="store_true",
-        help="Ignora checkpoint y regenera Excel/CSV desde cero",
-    )
-    runp.add_argument(
+    run_parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Corre ETL+CSV(+validación opcional), pero NO carga a OpenSearch",
+        help="Simulate execution without processing data",
     )
-    runp.add_argument(
-        "--bulk-batch-size",
-        type=int,
-        default=1000,
-        help=(
-            "Tamaño batch OpenSearch bulk (default 1000; también puedes usar "
-            "BULK_BATCH_SIZE en .env)"
-        ),
-    )
-    runp.add_argument(
-        "--no-validate",
-        action="store_true",
-        help="Desactiva validación y reportes de calidad",
-    )
+    run_parser.set_defaults(func=cmd_run)
 
-    # -----------------------
-    # run-range (rango)
-    # -----------------------
-    rangep = sub.add_parser(
-        "run-range",
-        help="Ejecuta pipeline por rango de fechas (inclusive)",
-    )
-    rangep.add_argument(
-        "--from",
-        dest="date_from",
-        required=True,
-        help="YYYY-MM-DD (inicio)",
-    )
-    rangep.add_argument(
-        "--to",
-        dest="date_to",
-        required=True,
-        help="YYYY-MM-DD (fin, inclusive)",
-    )
-    rangep.add_argument(
-        "--estado",
-        default="todos",
-        help="Estado API (todos|cerrada|publicada|etc)",
-    )
-    rangep.add_argument(
-        "--mode",
-        default="upsert",
-        choices=["index", "upsert"],
-        help="Modo bulk (default upsert)",
-    )
-    rangep.add_argument("--sep", default=",", help="Separador CSV (default ',')")
-    rangep.add_argument("--id-field", default="ID", help="Campo ID (default ID)")
-    rangep.add_argument(
-        "--bulk-batch-size",
-        type=int,
-        default=1000,
-        help=(
-            "Tamaño batch OpenSearch bulk (default 1000; también puedes usar "
-            "BULK_BATCH_SIZE en .env)"
-        ),
-    )
-    rangep.add_argument(
-        "--rebuild",
-        action="store_true",
-        help="Rebuild en cada día (ignora checkpoint)",
-    )
-    rangep.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="No carga OpenSearch (solo ETL+CSV+validación opcional)",
-    )
-    rangep.add_argument(
-        "--no-validate",
-        action="store_true",
-        help="Desactiva validación y reportes de calidad",
-    )
-
-    # -----------------------
-    # settings (config utilities)
-    # -----------------------
-    sp = sub.add_parser("settings", help="Utilidades de configuración (settings)")
-    ssub = sp.add_subparsers(dest="settings_cmd", required=True)
-
-    dump_p = ssub.add_parser("dump", help="Imprime settings (redacted)")
-    dump_p.add_argument(
-        "--raw",
-        action="store_true",
-        help="Imprime settings sin redacción (NO recomendado)",
-    )
-
-    ssub.add_parser("validate", help="Valida settings (fail fast)")
-    ssub.add_parser("fingerprint", help="Imprime fingerprint de settings")
-
-    return p
+    return parser
 
 
-def main(argv: list[str] | None = None) -> int:
+def main() -> None:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args()
 
-    if args.cmd == "run":
-        run_daily(
-            DailyArgs(
-                fecha=args.fecha,
-                estado=args.estado,
-                sep=args.sep,
-                csv=args.csv,
-                mode=args.mode,
-                id_field=args.id_field,
-                create_id=args.create_id,
-                rebuild=args.rebuild,
-                dry_run=args.dry_run,
-                bulk_batch_size=args.bulk_batch_size,
-                validate=(not args.no_validate),
-            )
-        )
-        return 0
+    if not hasattr(args, "func"):
+        parser.print_help()
+        sys.exit(1)
 
-    if args.cmd == "run-range":
-        code = run_range(
-            RangeArgs(
-                date_from=args.date_from,
-                date_to=args.date_to,
-                estado=args.estado,
-                sep=args.sep,
-                mode=args.mode,
-                id_field=args.id_field,
-                bulk_batch_size=args.bulk_batch_size,
-                dry_run=args.dry_run,
-                rebuild=args.rebuild,
-                validate=(not args.no_validate),
-            )
-        )
-        return int(code)
-
-    if args.cmd == "settings":
-        if args.settings_cmd == "dump":
-            d = settings_dump(redact_secrets=not args.raw)
-            print(json.dumps(d, indent=2, ensure_ascii=False, default=str))
-            return 0
-
-        if args.settings_cmd == "validate":
-            _ = get_settings()
-            print("OK")
-            return 0
-
-        if args.settings_cmd == "fingerprint":
-            print(settings_fingerprint())
-            return 0
-
-    parser.print_help()
-    return 2
+    args.func(args)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

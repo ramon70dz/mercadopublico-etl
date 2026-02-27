@@ -9,6 +9,17 @@ description = "ETL Mercado Publico (ChileCompra) - pipeline + OpenSearch"
 readme = "README.md"
 requires-python = ">=3.11"
 
+license = {text = "MIT"}
+authors = [{name = "DesdeZero"}]
+keywords = ["etl", "chilecompra", "mercado-publico", "opensearch", "data-engineering"]
+
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+]
+
 dependencies = [
   "pydantic>=2.6",
   "pydantic-settings>=2.2",
@@ -25,7 +36,16 @@ dev = [
   "ruff>=0.6",
   "pytest>=8.0",
   "pre-commit>=3.0",
+  "build>=1.2",
+  "twine>=5.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/TU_USUARIO/mercadopublico-etl"
+Issues = "https://github.com/TU_USUARIO/mercadopublico-etl/issues"
+
+[project.scripts]
+mp-etl = "mercadopublico_etl.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
@@ -45,3 +65,7 @@ target-version = "py311"
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "I", "UP"]
 ignore = ["E402", "E501"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
